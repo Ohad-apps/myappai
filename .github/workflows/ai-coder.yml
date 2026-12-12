@@ -57,66 +57,90 @@ jobs:
 
           const prompt = `You are an expert web developer. Solve this GitHub issue:\nTitle: ${title}\nDescription:\n${body}${existingFiles}\n\nRespond ONLY with JSON in this exact format (no markdown fences, no extra text):\n{"files": [{"path": "index.html", "content": "...full file content..."}]}`;
 
-          const preferredModels = [
-            "qwen/qwen3-coder-480b-a35b-instruct",
-            "nvidia/llama-3.3-nemotron-super-49b-v1",
-            "nvidia/llama-3.1-nemotron-70b-instruct",
-            "meta/llama-3.3-70b-instruct",
-            "deepseek-ai/deepseek-v3.2"
-          ];
-
-          // Fetch live active models from NVIDIA NIM as automatic fallback
-          let liveModels = [];
+          // Fetch live fast instruct/coder models from NVIDIA NIM (skipping slow reasoning models)
+          let candidateModels = [];
           try {
             const modelsRes = await fetch("https://integrate.api.nvidia.com/v1/models", {
               headers: { "Authorization": `Bearer ${apiKey}` }
             });
             if (modelsRes.ok) {
               const modelsData = await modelsRes.json();
-              liveModels = (modelsData.data || [])
-                .map(m => m.id)
-                .filter(id => /coder|nemotron|llama-3\.3|qwen|deepseek/i.test(id) && !/embed|rerank|guard|safety|parse|ocr|vision|vl/i.test(id));
+              const allIds = (modelsData.data || []).map(m => m.id);
+              const fastFilter = id => /instruct|coder|chat/i.test(id) && !/embed|rerank|guard|safety|parse|ocr|vision|vl|reasoning|thinking|reward|nemotron-3-nano/i.test(id);
+              const priority = allIds.filter(id => fastFilter(id) && /qwen|deepseek|llama-3\.3|mistral|codestral|gemma/i.test(id));
+              const others = allIds.filter(id => fastFilter(id));
+              candidateModels = [...new Set([...priority, ...others])];
             }
           } catch (e) {}
 
-          const candidateModels = [...new Set([...preferredModels, ...liveModels])];
           let reply = null;
 
           for (const model of candidateModels) {
-            console.log(`Trying model: ${model}...`);
-            const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-              method: "POST",
-              headers: {
-                "Authorization": `Bearer ${apiKey}`,
-                "Content-Type": "application/json"
-              },
-              body: JSON.stringify({
-                model,
-                messages: [{ role: "user", content: prompt }],
-                temperature: 0.2,
-                max_tokens: 16384
-              })
-            });
+            console.log(`Trying fast model: ${model}...`);
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 45000);
 
-            if (response.status === 404 || response.status === 410 || response.status === 400) {
-              console.log(`Model ${model} unavailable (${response.status}), trying next...`);
-              continue;
+            try {
+              const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+                method: "POST",
+                signal: controller.signal,
+                headers: {
+                  "Authorization": `Bearer ${apiKey}`,
+                  "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                  model,
+                  messages: [{ role: "user", content: prompt }],
+                  temperature: 0.2,
+                  max_tokens: 16384,
+                  stream: true
+                })
+              });
+
+              clearTimeout(timeout);
+
+              if (!response.ok) {
+                console.log(`Model ${model} unavailable (${response.status}), trying next...`);
+                continue;
+              }
+
+              // Read streaming chunks so connection never times out
+              const reader = response.body.getReader();
+              const decoder = new TextDecoder();
+              let fullContent = "";
+              let buffer = "";
+
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split("\n");
+                buffer = lines.pop() || "";
+
+                for (const line of lines) {
+                  const trimmed = line.trim();
+                  if (!trimmed.startsWith("data: ") || trimmed === "data: [DONE]") continue;
+                  try {
+                    const chunk = JSON.parse(trimmed.slice(6));
+                    const delta = chunk.choices?.[0]?.delta?.content;
+                    if (delta) fullContent += delta;
+                  } catch (e) {}
+                }
+              }
+
+              if (fullContent.trim()) {
+                reply = fullContent.trim();
+                console.log(`Success with model: ${model}`);
+                break;
+              }
+            } catch (err) {
+              clearTimeout(timeout);
+              console.log(`Model ${model} timed out or failed, trying next...`);
             }
-
-            const rawText = await response.text();
-            if (!response.ok) {
-              console.error(`NVIDIA API Error (${response.status}) on ${model}:`, rawText);
-              process.exit(1);
-            }
-
-            const data = JSON.parse(rawText);
-            reply = data.choices[0].message.content.trim();
-            console.log(`Success with model: ${model}`);
-            break;
           }
 
           if (!reply) {
-            console.error("No working model found.");
+            console.error("No fast working model found.");
             process.exit(1);
           }
 
