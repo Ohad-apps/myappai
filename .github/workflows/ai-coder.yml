@@ -24,34 +24,6 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install OpenCode CLI
-        run: npm install -g opencode-ai
-
-      - name: Configure OpenCode for NVIDIA NIM
-        run: |
-          mkdir -p ~/.config/opencode
-          cat << 'EOF' > ~/.config/opencode/opencode.json
-          {
-            "$schema": "https://opencode.ai/config.json",
-            "provider": {
-              "nvidia": {
-                "npm": "@ai-sdk/openai-compatible",
-                "name": "NVIDIA NIM",
-                "options": {
-                  "baseURL": "https://integrate.api.nvidia.com/v1",
-                  "apiKey": "{env:NVIDIA_API_KEY}"
-                },
-                "models": {
-                  "nvidia/nemotron-3.5-super-vl": {
-                    "name": "Nemotron 3.5 Super VL"
-                  }
-                }
-              }
-            },
-            "model": "nvidia/nemotron-3.5-super-vl"
-          }
-          EOF
-
       - name: Run AI Agent on Issue
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
@@ -65,8 +37,60 @@ jobs:
           BRANCH="ai-fix-issue-${ISSUE_NUMBER}"
           git checkout -b "$BRANCH"
 
-          PROMPT="Solve GitHub Issue #${ISSUE_NUMBER}: ${ISSUE_TITLE}. Description: ${ISSUE_BODY}. Implement the required changes directly in the repository files."
-          opencode run "$PROMPT"
+          cat << 'EOF' > agent.mjs
+          import fs from 'fs';
+          import path from 'path';
+
+          const apiKey = process.env.NVIDIA_API_KEY;
+          const title = process.env.ISSUE_TITLE;
+          const body = process.env.ISSUE_BODY;
+
+          if (!apiKey) {
+            console.error("Missing NVIDIA_API_KEY secret!");
+            process.exit(1);
+          }
+
+          let existingFiles = "";
+          if (fs.existsSync("index.html")) {
+            existingFiles = "\n\nExisting index.html content:\n" + fs.readFileSync("index.html", "utf8");
+          }
+
+          const prompt = `You are an expert web developer. Solve this GitHub issue:\nTitle: ${title}\nDescription:\n${body}${existingFiles}\n\nRespond ONLY with JSON in this exact format (no markdown fences, no extra text):\n{"files": [{"path": "index.html", "content": "...full file content..."}]}`;
+
+          const response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${apiKey}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              model: "nvidia/nemotron-3.5-super-vl",
+              messages: [{ role: "user", content: prompt }],
+              temperature: 0.2,
+              max_tokens: 16384
+            })
+          });
+
+          const rawText = await response.text();
+          if (!response.ok) {
+            console.error(`NVIDIA API Error (${response.status}):`, rawText);
+            process.exit(1);
+          }
+
+          const data = JSON.parse(rawText);
+          let reply = data.choices[0].message.content.trim();
+          reply = reply.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```\s*$/i, "").trim();
+
+          const parsed = JSON.parse(reply);
+          for (const file of parsed.files) {
+            fs.mkdirSync(path.dirname(file.path), { recursive: true });
+            fs.writeFileSync(file.path, file.content, "utf8");
+            console.log("Wrote file:", file.path);
+          }
+          EOF
+
+          node agent.mjs
+          rm -f agent.mjs
 
           if [[ -n $(git status -s) ]]; then
             git add .
