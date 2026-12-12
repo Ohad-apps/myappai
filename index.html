@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>מי חייב לי - מעקב חובות</title>
+  <title>מי חייב לי - מעקב חובות מתקדם</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;700&display=swap" rel="stylesheet">
   <style>
@@ -19,13 +19,19 @@
 
   <div class="max-w-xl mx-auto px-4 py-8">
     <!-- Header -->
-    <div class="mb-8">
-      <h1 class="text-3xl font-bold text-white mb-1">מי חייב לי</h1>
-      <p class="text-gray-400 text-sm">מעקב חובות פשוט ומהיר</p>
+    <div class="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <h1 class="text-3xl font-bold text-white mb-1">מי חייב לי</h1>
+        <p class="text-gray-400 text-sm">מעקב חובות פשוט ומהיר</p>
+      </div>
+      <button onclick="openBackupModal()" class="bg-gray-700 hover:bg-gray-600 text-white px-4 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+        גיבוי
+      </button>
     </div>
 
     <!-- Summary Dashboard -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
       <div class="bg-gray-800 p-5 rounded-xl border border-gray-700 shadow-sm">
         <p class="text-gray-400 text-sm mb-1">סה״כ כסף שמגיע לי</p>
         <p id="totalAmount" class="text-2xl font-bold text-emerald-400">₪0.00</p>
@@ -36,8 +42,19 @@
       </div>
     </div>
 
+    <!-- Search & Filter -->
+    <div class="mb-6">
+      <input type="text" id="searchInput" placeholder="חיפוש לפי שם או סיבה..." 
+        class="w-full bg-gray-800 border border-gray-600 rounded-lg px-4 py-2 text-white focus:ring-2 focus:ring-emerald-500">
+      <div class="flex gap-2 mt-3">
+        <button class="filter-tab active flex-1 py-2 rounded-lg bg-emerald-600 text-white font-bold transition" data-filter="all">הכל</button>
+        <button class="filter-tab flex-1 py-2 rounded-lg bg-gray-700 text-gray-300 font-bold hover:bg-gray-600 transition" data-filter="open">פתוחים</button>
+        <button class="filter-tab flex-1 py-2 rounded-lg bg-gray-700 text-gray-300 font-bold hover:bg-gray-600 transition" data-filter="paid">שולמו</button>
+      </div>
+    </div>
+
     <!-- Add New Debt Form -->
-    <div class="bg-gray-800 p-6 rounded-xl border border-gray-700 shadow-sm mb-8">
+    <div class="bg-gray-800 p-6 rounded-xl border border-gray-700 shadow-sm mb-6">
       <h2 class="text-lg font-bold text-white mb-4">הוספת חוב חדש</h2>
       <form id="debtForm" class="space-y-4">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -72,16 +89,56 @@
       </form>
     </div>
 
-    <!-- Active Debts List -->
-    <div id="emptyState" class="text-center py-10 text-gray-500">
-      אין חובות פעילים כרגע
+    <!-- Debts List -->
+    <div id="emptyState" class="text-center py-10 text-gray-500 hidden">
+      <p id="emptyText">אין חובות פעילים כרגע</p>
     </div>
     <div id="debtsList" class="space-y-3"></div>
   </div>
 
+  <!-- Payment Modal -->
+  <div id="paymentModal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target.id==='paymentModal') closePaymentModal()">
+    <div class="bg-gray-800 p-6 rounded-xl border border-gray-700 w-full max-w-md" onclick="event.stopPropagation()">
+      <h3 class="text-lg font-bold text-white mb-4">תשלום חלקי</h3>
+      <input type="hidden" id="paymentDebtId">
+      <div class="mb-4">
+        <label class="block text-sm text-gray-300 mb-1">סכום תשלום (₪)</label>
+        <input type="number" id="paymentAmount" step="0.01" min="0.01"
+          class="w-full bg-gray-900 border border-gray-600 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-emerald-500">
+      </div>
+      <div class="mb-4">
+        <label class="block text-sm text-gray-300 mb-1">הערה (אופציונלי)</label>
+        <input type="text" id="paymentNote"
+          class="w-full bg-gray-900 border border-gray-600 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-emerald-500">
+      </div>
+      <div class="flex gap-2">
+        <button onclick="closePaymentModal()" class="flex-1 bg-gray-600 hover:bg-gray-500 text-white py-2 rounded-lg">ביטול</button>
+        <button onclick="savePayment()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg font-bold">שמור תשלום</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup Modal -->
+  <div id="backupModal" class="fixed inset-0 bg-black/60 z-50 hidden flex items-center justify-center p-4" onclick="if(event.target.id==='backupModal') closeBackupModal()">
+    <div class="bg-gray-800 p-6 rounded-xl border border-gray-700 w-full max-w-md" onclick="event.stopPropagation()">
+      <h3 class="text-lg font-bold text-white mb-4">גיבוי ושחזור</h3>
+      <p class="text-gray-400 text-sm mb-6">ייצוא וייבוא של כל הנתונים לקובץ JSON</p>
+      <div class="flex gap-2 mb-4">
+        <button onclick="exportBackup(); closeBackupModal();" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-lg font-bold">ייצוא גיבוי</button>
+        <label class="flex-1 bg-gray-600 hover:bg-gray-500 text-white py-2 rounded-lg font-bold cursor-pointer">
+          ייבוא גיבוי
+          <input type="file" id="importFile" accept=".json" class="hidden" onchange="importBackup(this)">
+        </label>
+      </div>
+      <button onclick="closeBackupModal()" class="w-full bg-gray-600 hover:bg-gray-500 text-white py-2 rounded-lg">סגור</button>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = 'who_owes_me_debts_v1';
-    let debts = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    let debts = [];
+    let filterStatus = 'all';
+    let searchQuery = '';
 
     const form = document.getElementById('debtForm');
     const nameInput = document.getElementById('debtorName');
@@ -90,126 +147,31 @@
     const dateInput = document.getElementById('debtDate');
     const debtsList = document.getElementById('debtsList');
     const emptyState = document.getElementById('emptyState');
+    const emptyText = document.getElementById('emptyText');
     const totalAmountEl = document.getElementById('totalAmount');
     const totalDebtorsEl = document.getElementById('totalDebtors');
+    const searchInput = document.getElementById('searchInput');
 
-    // Set default date to today
     const today = new Date().toISOString().split('T')[0];
     dateInput.value = today;
 
-    function save() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(debts));
-      render();
+    function migrateDebts(raw) {
+      return raw.map(d => ({
+        id: d.id,
+        name: d.name || '',
+        amount: parseFloat(d.amount || 0),
+        balance: d.balance !== undefined ? parseFloat(d.balance) : parseFloat(d.amount || 0),
+        paidAmount: d.paidAmount !== undefined ? parseFloat(d.paidAmount) : 0,
+        reason: d.reason || '',
+        date: d.date || today,
+        status: d.status || 'open',
+        history: d.history && Array.isArray(d.history) ? d.history : [
+          { id: Date.now(), type: 'created', amount: parseFloat(d.amount || 0), note: 'נוצר', date: d.date || today, timestamp: Date.now() }
+        ]
+      }));
     }
 
-    function formatCurrency(amount) {
-      return '₪' + new Intl.NumberFormat('he-IL').format(Number(amount).toFixed(2));
-    }
-
-    function escapeHtml(text) {
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
-    }
-
-    function render() {
-      const total = debts.reduce((sum, d) => sum + parseFloat(d.amount || 0), 0);
-      totalAmountEl.textContent = formatCurrency(total);
-      totalDebtorsEl.textContent = debts.length;
-
-      debtsList.innerHTML = '';
-      if (debts.length === 0) {
-        emptyState.classList.remove('hidden');
-      } else {
-        emptyState.classList.add('hidden');
-        debts.forEach((debt) => {
-          const card = document.createElement('div');
-          card.className = 'bg-gray-800 p-5 rounded-xl border border-gray-700 shadow-sm animate-fade-in';
-          card.innerHTML = `
-            <div class="flex justify-between items-start mb-2">
-              <h3 class="text-lg font-bold text-white">${escapeHtml(debt.name)}</h3>
-              <span class="text-emerald-400 font-bold">${formatCurrency(debt.amount)}</span>
-            </div>
-            <p class="text-gray-400 text-sm mb-1"><span class="font-semibold text-gray-300">סיבה:</span> ${escapeHtml(debt.reason)}</p>
-            <p class="text-gray-400 text-sm mb-4"><span class="font-semibold text-gray-300">תאריך:</span> ${debt.date}</p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2">
-              <button onclick="sendWhatsApp('${debt.id}')" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold py-2 rounded-lg transition shadow-md">
-                שלח תזכורת בוואטסאפ
-              </button>
-              <button onclick="copyReceipt(event, '${debt.id}')" class="bg-gray-600 hover:bg-gray-500 text-white text-sm font-bold py-2 rounded-lg transition shadow-md">
-                העתק טקסט קבלה
-              </button>
-            </div>
-            <button onclick="markPaid('${debt.id}')" class="w-full bg-red-600 hover:bg-red-500 text-white text-sm font-bold py-2 rounded-lg transition shadow-md">
-              סמן כשולם
-            </button>
-          `;
-          debtsList.appendChild(card);
-        });
-      }
-    }
-
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const name = nameInput.value.trim();
-      const amount = parseFloat(amountInput.value);
-      const reason = reasonInput.value.trim();
-      const date = dateInput.value || today;
-
-      if (!name) {
-        alert('יש להזין שם חייב');
-        return;
-      }
-      if (!amount || amount <= 0) {
-        alert('יש להזין סכום חיובי');
-        return;
-      }
-
-      const debt = {
-        id: Date.now() + Math.random(),
-        name,
-        amount,
-        reason,
-        date
-      };
-
-      debts.push(debt);
+    function load() {
+      const raw = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      debts = migrateDebts(raw);
       save();
-      form.reset();
-      dateInput.value = today;
-    });
-
-    window.markPaid = function (id) {
-      if (!confirm('האם לסמן חוב זה כשולם?')) return;
-      debts = debts.filter(d => d.id !== id);
-      save();
-    };
-
-    function getReceiptText(debt) {
-      return `שלום ${debt.name},\nזכור כי יש לך חוב בסך ${formatCurrency(debt.amount)} בגין: ${debt.reason}.\nתאריך החוב: ${debt.date}.\nאנא הסדר את התשלום בהקדם.\nתודה.`;
-    }
-
-    window.sendWhatsApp = function (id) {
-      const debt = debts.find(d => d.id === id);
-      if (!debt) return;
-      const text = getReceiptText(debt);
-      const url = `https://wa.me/?text=${encodeURIComponent(text)}`;
-      window.open(url, '_blank');
-    };
-
-    window.copyReceipt = function (event, id) {
-      const debt = debts.find(d => d.id === id);
-      if (!debt) return;
-      const text = getReceiptText(debt);
-      navigator.clipboard.writeText(text).then(() => {
-        const btn = event.currentTarget;
-        const original = btn.textContent;
-        btn.textContent = 'הועתק!';
-        setTimeout(() => btn.textContent = original, 1500);
-      });
-    };
-
-    render();
-  </script>
-</body>
-</html>
