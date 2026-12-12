@@ -57,13 +57,29 @@ jobs:
 
           const prompt = `You are an expert web developer. Solve this GitHub issue:\nTitle: ${title}\nDescription:\n${body}${existingFiles}\n\nRespond ONLY with JSON in this exact format (no markdown fences, no extra text):\n{"files": [{"path": "index.html", "content": "...full file content..."}]}`;
 
-          const candidateModels = [
-            "nvidia/nemotron-3.5-super-vl",
-            "qwen/qwen2.5-coder-32b-instruct",
+          const preferredModels = [
+            "qwen/qwen3-coder-480b-a35b-instruct",
+            "nvidia/llama-3.3-nemotron-super-49b-v1",
             "nvidia/llama-3.1-nemotron-70b-instruct",
-            "meta/llama-3.3-70b-instruct"
+            "meta/llama-3.3-70b-instruct",
+            "deepseek-ai/deepseek-v3.2"
           ];
 
+          // Fetch live active models from NVIDIA NIM as automatic fallback
+          let liveModels = [];
+          try {
+            const modelsRes = await fetch("https://integrate.api.nvidia.com/v1/models", {
+              headers: { "Authorization": `Bearer ${apiKey}` }
+            });
+            if (modelsRes.ok) {
+              const modelsData = await modelsRes.json();
+              liveModels = (modelsData.data || [])
+                .map(m => m.id)
+                .filter(id => /coder|nemotron|llama-3\.3|qwen|deepseek/i.test(id) && !/embed|rerank|guard|safety|parse|ocr|vision|vl/i.test(id));
+            }
+          } catch (e) {}
+
+          const candidateModels = [...new Set([...preferredModels, ...liveModels])];
           let reply = null;
 
           for (const model of candidateModels) {
@@ -82,8 +98,8 @@ jobs:
               })
             });
 
-            if (response.status === 404) {
-              console.log(`Model ${model} returned 404, trying next...`);
+            if (response.status === 404 || response.status === 410 || response.status === 400) {
+              console.log(`Model ${model} unavailable (${response.status}), trying next...`);
               continue;
             }
 
@@ -100,7 +116,7 @@ jobs:
           }
 
           if (!reply) {
-            console.error("None of the candidate models were found (all returned 404).");
+            console.error("No working model found.");
             process.exit(1);
           }
 
